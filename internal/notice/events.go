@@ -10,6 +10,7 @@ import (
 	orderv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/order/v1"
 	paymentv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/payment/v1"
 	sellerv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/seller/v1"
+	settlementv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/settlement/v1"
 	"github.com/tsutsumi389/nakamise-service-kit/event"
 
 	"github.com/tsutsumi389/nakamise-notification/internal/store"
@@ -71,6 +72,12 @@ func Subscribe(s *event.Subscriber) {
 	})
 	event.On(s, func(ctx context.Context, tx pgx.Tx, m event.Meta, _ *sellerv1.ShopApproved) error {
 		return add(ctx, tx, m, store.InsertMessageParams{Kind: shopApproved, RecipientKind: shop})
+	})
+	event.On(s, func(ctx context.Context, tx pgx.Tx, m event.Meta, e *settlementv1.SettlementClosed) error {
+		return add(ctx, tx, m, store.InsertMessageParams{Kind: settlementClosed, RecipientKind: shop, AmountYen: e.GetPayoutYen()})
+	})
+	event.On(s, func(ctx context.Context, tx pgx.Tx, m event.Meta, e *paymentv1.PayoutSucceeded) error {
+		return add(ctx, tx, m, store.InsertMessageParams{Kind: paidOut, RecipientKind: shop, AmountYen: e.GetAmountYen()})
 	})
 }
 

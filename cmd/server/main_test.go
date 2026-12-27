@@ -24,6 +24,7 @@ import (
 	orderv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/order/v1"
 	paymentv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/payment/v1"
 	sellerv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/seller/v1"
+	settlementv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/settlement/v1"
 	"github.com/tsutsumi389/nakamise-service-kit/app"
 	"github.com/tsutsumi389/nakamise-service-kit/authn"
 	"github.com/tsutsumi389/nakamise-service-kit/event"
@@ -269,6 +270,9 @@ func TestMessages(t *testing.T) {
 			{hanako, "返金しました（注文番号 ABCDE-12345）", []string{"6,000円"}},
 		}},
 		{&sellerv1.ShopApproved{}, []want{{seller, "出店が承認されました", []string{"https://portal.test/shops/s1/products"}}}},
+		{&settlementv1.SettlementClosed{PayoutYen: 11340}, []want{{seller, "支払明細ができました", []string{"11,340円", "運営が確かめた後", "https://portal.test/shops/s1/payouts"}}}},
+		{&settlementv1.SettlementClosed{CarriedOutYen: -500}, []want{{seller, "支払明細ができました", []string{"今回の支払いはありません"}}}},
+		{&paymentv1.PayoutSucceeded{AmountYen: 11340}, []want{{seller, "売上を送金しました", []string{"11,340円", "https://portal.test/shops/s1/payouts"}}}},
 	}
 	total := 0
 	for _, c := range cases {

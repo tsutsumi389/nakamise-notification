@@ -26,6 +26,8 @@ const (
 	returnNotAccepted = "return_not_accepted"
 	refunded          = "refunded"
 	shopApproved      = "shop_approved"
+	settlementClosed  = "settlement_closed"
+	paidOut           = "paid_out"
 )
 
 // titles は、知らせの種類の呼び名。メールの件名の先頭にもなる。
@@ -42,6 +44,8 @@ var titles = map[string]string{
 	returnNotAccepted: "返品をお受けできませんでした",
 	refunded:          "返金しました",
 	shopApproved:      "出店が承認されました",
+	settlementClosed:  "支払明細ができました",
+	paidOut:           "売上を送金しました",
 }
 
 // Links は、メールから開く画面の場所。
@@ -142,6 +146,17 @@ func compose(l Links, m store.Message, o *orderv1.Order, s *sellerv1.Shop) (mail
 	case shopApproved:
 		c.Text = []string{name + " の出店が承認されました。商品を登録して審査に出すと、販売を始められます。"}
 		c.Button = mail.Button{Text: "商品を登録する", URL: seller("/products")}
+	case settlementClosed:
+		c.Text = []string{name + " の売上を締めました。運営が確かめた後に送金します。"}
+		if m.AmountYen == 0 {
+			c.Text = []string{name + " の売上を締めました。返金などを引いた結果、今回の支払いはありません。"}
+		}
+		c.Facts = append(c.Facts, mail.Fact{Label: "支払う額", Value: yen(m.AmountYen)})
+		c.Button = mail.Button{Text: "支払明細を見る", URL: seller("/payouts")}
+	case paidOut:
+		c.Text = []string{name + " の売上を、登録した口座に送金しました。口座に入るまで、数日かかることがあります。"}
+		c.Facts = append(c.Facts, mail.Fact{Label: "送金した額", Value: yen(m.AmountYen)})
+		c.Button = mail.Button{Text: "支払明細を見る", URL: seller("/payouts")}
 	default:
 		return c, fmt.Errorf("知らない種類の知らせです: %s", m.Kind)
 	}
