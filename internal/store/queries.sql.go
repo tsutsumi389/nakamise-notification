@@ -34,8 +34,8 @@ func (q *Queries) FinishMessage(ctx context.Context, arg FinishMessageParams) er
 }
 
 const insertMessage = `-- name: InsertMessage :exec
-INSERT INTO messages (id, kind, recipient_kind, recipient_id, shop_id, order_id, seller_order_id, return_id, amount_yen, carrier_name, tracking_number, tracking_url, occurred_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+INSERT INTO messages (id, kind, recipient_kind, recipient_id, shop_id, order_id, seller_order_id, return_id, amount_yen, carrier_name, tracking_number, tracking_url, occurred_at, thread_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 `
 
 type InsertMessageParams struct {
@@ -52,6 +52,7 @@ type InsertMessageParams struct {
 	TrackingNumber string
 	TrackingUrl    string
 	OccurredAt     time.Time
+	ThreadID       string
 }
 
 func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) error {
@@ -69,12 +70,13 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) er
 		arg.TrackingNumber,
 		arg.TrackingUrl,
 		arg.OccurredAt,
+		arg.ThreadID,
 	)
 	return err
 }
 
 const listMessages = `-- name: ListMessages :many
-SELECT id, kind, recipient_kind, recipient_id, shop_id, order_id, seller_order_id, return_id, amount_yen, carrier_name, tracking_number, tracking_url, occurred_at, status, attempts, next_attempt_at, created_at, sent_at FROM messages WHERE id < $1 AND ($2::text = '' OR status = $2::text)
+SELECT id, kind, recipient_kind, recipient_id, shop_id, order_id, seller_order_id, return_id, amount_yen, carrier_name, tracking_number, tracking_url, occurred_at, status, attempts, next_attempt_at, created_at, sent_at, thread_id FROM messages WHERE id < $1 AND ($2::text = '' OR status = $2::text)
 ORDER BY id DESC LIMIT $3
 `
 
@@ -112,6 +114,7 @@ func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]M
 			&i.NextAttemptAt,
 			&i.CreatedAt,
 			&i.SentAt,
+			&i.ThreadID,
 		); err != nil {
 			return nil, err
 		}
@@ -124,7 +127,7 @@ func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]M
 }
 
 const lockDueMessage = `-- name: LockDueMessage :one
-SELECT id, kind, recipient_kind, recipient_id, shop_id, order_id, seller_order_id, return_id, amount_yen, carrier_name, tracking_number, tracking_url, occurred_at, status, attempts, next_attempt_at, created_at, sent_at FROM messages WHERE status = 'pending' AND next_attempt_at <= now()
+SELECT id, kind, recipient_kind, recipient_id, shop_id, order_id, seller_order_id, return_id, amount_yen, carrier_name, tracking_number, tracking_url, occurred_at, status, attempts, next_attempt_at, created_at, sent_at, thread_id FROM messages WHERE status = 'pending' AND next_attempt_at <= now()
 ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED
 `
 
@@ -150,6 +153,7 @@ func (q *Queries) LockDueMessage(ctx context.Context) (Message, error) {
 		&i.NextAttemptAt,
 		&i.CreatedAt,
 		&i.SentAt,
+		&i.ThreadID,
 	)
 	return i, err
 }

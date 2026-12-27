@@ -130,7 +130,9 @@ func (s *Sender) send(ctx context.Context, m store.Message) (recipientID string,
 	}
 	to := mail.Address{Name: shopInfo.GetProfile().GetName(), Email: shopInfo.GetProfile().GetEmail()}
 	if m.RecipientKind == buyer {
-		recipientID = o.GetBuyerSubject()
+		if o != nil {
+			recipientID = o.GetBuyerSubject()
+		}
 		if to, err = s.Services.Contact(ctx, recipientID); err != nil {
 			return recipientID, err
 		}

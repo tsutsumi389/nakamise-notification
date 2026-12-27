@@ -25,6 +25,7 @@ import (
 	paymentv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/payment/v1"
 	sellerv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/seller/v1"
 	settlementv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/settlement/v1"
+	supportv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/support/v1"
 	"github.com/tsutsumi389/nakamise-service-kit/app"
 	"github.com/tsutsumi389/nakamise-service-kit/authn"
 	"github.com/tsutsumi389/nakamise-service-kit/event"
@@ -183,10 +184,10 @@ func start(t *testing.T) *env {
 	e := &env{T: t, box: newMailbox(t), data: &others{email: "hanako@example.com", order: &orderv1.Order{
 		Id: "o1", Number: "ABCDE-12345", BuyerSubject: "buyer-1", TotalYen: 12600,
 		SellerOrders: []*orderv1.SellerOrder{{
-			Id: "so1", ShopId: "s1", ShopName: "見本<b>の店", TotalYen: 12600, CancelReason: "欠品のため", CanceledBy: orderv1.CanceledBy_CANCELED_BY_SHOP,
+			Id: "so1", ShopId: "s1", ShopName: "見本<b>の店", TotalYen: 13000, DiscountYen: 200, MallDiscountYen: 100, Points: 300, CancelReason: "欠品のため", CanceledBy: orderv1.CanceledBy_CANCELED_BY_SHOP,
 			Lines: []*orderv1.OrderLine{{SkuId: "x", ProductName: "湯のみ", SkuName: "青", UnitPriceYen: 6000, Quantity: 2, AmountYen: 12000}},
 			Returns: []*orderv1.Return{{
-				Id: "r1", Reason: orderv1.ReturnReason_RETURN_REASON_DEFECTIVE, Detail: "ふちが欠けていました", ShopNote: "確かめました",
+				Id: "r1", Reason: orderv1.ReturnReason_RETURN_REASON_DEFECTIVE, Detail: "ふちが欠けていました", ShopNote: "確かめました", RefundPoints: 300,
 				Lines: []*orderv1.ReturnLine{{SkuId: "x", Quantity: 1}},
 			}},
 		}},
@@ -237,11 +238,11 @@ func TestMessages(t *testing.T) {
 		want  []want
 	}{
 		{&orderv1.OrderConfirmed{OrderId: "o1", SellerOrders: []*orderv1.SellerOrder{{Id: "so1", ShopId: "s1"}}}, []want{
-			{hanako, "ご注文を承りました（注文番号 ABCDE-12345）", []string{"湯のみ 青 × 2", "12,600円", "https://shop.test/orders/o1"}},
+			{hanako, "ご注文を承りました（注文番号 ABCDE-12345）", []string{"湯のみ 青 × 2", "のクーポン: -200円", "クーポン: -100円", "使ったポイント: 300ポイント", "12,600円", "https://shop.test/orders/o1"}},
 			{seller, "新しい注文が入りました（注文番号 ABCDE-12345）", []string{"湯のみ 青 × 2", "https://portal.test/shops/s1/orders/so1"}},
 		}},
 		{&orderv1.SellerOrderCanceled{OrderId: "o1", SellerOrderId: "so1", RefundYen: 12600, CanceledBy: orderv1.CanceledBy_CANCELED_BY_SHOP}, []want{
-			{hanako, "ご注文を取り消しました（注文番号 ABCDE-12345）", []string{"欠品のため", "12,600円"}},
+			{hanako, "ご注文を取り消しました（注文番号 ABCDE-12345）", []string{"欠品のため", "返金する額: 12,600円", "戻すポイント: 300ポイント"}},
 		}},
 		{&orderv1.SellerOrderCanceled{OrderId: "o1", SellerOrderId: "so1", RefundYen: 12600, CanceledBy: orderv1.CanceledBy_CANCELED_BY_BUYER}, []want{
 			{hanako, "ご注文を取り消しました（注文番号 ABCDE-12345）", nil},
@@ -268,6 +269,19 @@ func TestMessages(t *testing.T) {
 		{&orderv1.ReturnCompleted{OrderId: "o1", SellerOrderId: "so1", ReturnId: "r1", RefundYen: 6000}, nil},
 		{&paymentv1.PaymentRefunded{OrderId: "o1", SellerOrderId: "so1", ReturnId: "r1", AmountYen: 6000}, []want{
 			{hanako, "返金しました（注文番号 ABCDE-12345）", []string{"6,000円"}},
+		}},
+		{&orderv1.ReturnCompleted{OrderId: "o1", SellerOrderId: "so1", ReturnId: "r1", Points: 300}, []want{
+			{hanako, "返金しました（注文番号 ABCDE-12345）", []string{"カードへの返金はありません", "戻したポイント: 300ポイント"}},
+		}},
+		{&supportv1.ThreadMessagePosted{ThreadId: "t1", BuyerSubject: "buyer-1", Sender: supportv1.Party_PARTY_BUYER}, []want{
+			{seller, "メッセージが届きました", []string{"https://portal.test/shops/s1/messages/t1"}},
+		}},
+		{&supportv1.ThreadMessagePosted{ThreadId: "t1", BuyerSubject: "buyer-1", Sender: supportv1.Party_PARTY_SHOP}, []want{
+			{hanako, "メッセージが届きました", []string{"https://shop.test/messages/t1"}},
+		}},
+		{&supportv1.ThreadMessagePosted{ThreadId: "t2", BuyerSubject: "buyer-1", Sender: supportv1.Party_PARTY_STAFF}, []want{
+			{hanako, "メッセージが届きました", []string{"https://shop.test/messages/t2"}},
+			{seller, "メッセージが届きました", []string{"https://portal.test/shops/s1/messages/t2"}},
 		}},
 		{&sellerv1.ShopApproved{}, []want{{seller, "出店が承認されました", []string{"https://portal.test/shops/s1/products"}}}},
 		{&settlementv1.SettlementClosed{PayoutYen: 11340}, []want{{seller, "支払明細ができました", []string{"11,340円", "運営が確かめた後", "https://portal.test/shops/s1/payouts"}}}},

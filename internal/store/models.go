@@ -29,4 +29,5 @@ type Message struct {
 	NextAttemptAt  time.Time
 	CreatedAt      time.Time
 	SentAt         pgtype.Timestamptz
+	ThreadID       string
 }

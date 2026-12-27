@@ -1,6 +1,6 @@
 -- name: InsertMessage :exec
-INSERT INTO messages (id, kind, recipient_kind, recipient_id, shop_id, order_id, seller_order_id, return_id, amount_yen, carrier_name, tracking_number, tracking_url, occurred_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13);
+INSERT INTO messages (id, kind, recipient_kind, recipient_id, shop_id, order_id, seller_order_id, return_id, amount_yen, carrier_name, tracking_number, tracking_url, occurred_at, thread_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14);
 
 -- name: LockDueMessage :one
 SELECT * FROM messages WHERE status = 'pending' AND next_attempt_at <= now()

@@ -28,6 +28,7 @@ const (
 	shopApproved      = "shop_approved"
 	settlementClosed  = "settlement_closed"
 	paidOut           = "paid_out"
+	messagePosted     = "message_posted"
 )
 
 // titles は、知らせの種類の呼び名。メールの件名の先頭にもなる。
@@ -46,6 +47,7 @@ var titles = map[string]string{
 	shopApproved:      "出店が承認されました",
 	settlementClosed:  "支払明細ができました",
 	paidOut:           "売上を送金しました",
+	messagePosted:     "メッセージが届きました",
 }
 
 // Links は、メールから開く画面の場所。
@@ -73,7 +75,17 @@ func compose(l Links, m store.Message, o *orderv1.Order, s *sellerv1.Shop) (mail
 		c.Text = []string{"お買い上げありがとうございます。商品は、店舗ごとに発送します。発送したら、あらためてお知らせします。"}
 		for _, so := range o.GetSellerOrders() {
 			c.Items = append(c.Items, items(so)...)
-			c.Facts = append(c.Facts, mail.Fact{Label: so.GetShopName() + " の小計（送料込み）", Value: yen(so.GetTotalYen())})
+			c.Facts = append(c.Facts, subtotal(so)...)
+		}
+		var mall, points int64
+		for _, so := range o.GetSellerOrders() {
+			mall, points = mall+so.GetMallDiscountYen(), points+so.GetPoints()
+		}
+		if mall > 0 {
+			c.Facts = append(c.Facts, mail.Fact{Label: "クーポン", Value: "-" + yen(mall)})
+		}
+		if points > 0 {
+			c.Facts = append(c.Facts, mail.Fact{Label: "使ったポイント", Value: pt(points)})
 		}
 		c.Facts = append(c.Facts, mail.Fact{Label: "お支払い額", Value: yen(o.GetTotalYen())})
 		c.Button = order
@@ -83,13 +95,23 @@ func compose(l Links, m store.Message, o *orderv1.Order, s *sellerv1.Shop) (mail
 		c.Facts = append(c.Facts, mail.Fact{Label: "合計（送料込み）", Value: yen(so.GetTotalYen())})
 		c.Button = mail.Button{Text: "注文を開く", URL: seller("/orders/" + so.GetId())}
 	case orderCanceled:
-		c.Text = []string{name + " の商品の注文を取り消しました。代金は、支払いに使ったカードに返金します。"}
+		back := "代金は、支払いに使ったカードに返金します。"
+		if so.GetPoints() > 0 {
+			back = "使ったポイントを戻し、残りの代金は、支払いに使ったカードに返金します。"
+			if m.AmountYen == 0 {
+				back = "使ったポイントを戻します。"
+			}
+		}
+		c.Text = []string{name + " の商品の注文を取り消しました。" + back}
 		if so.GetCanceledBy() != orderv1.CanceledBy_CANCELED_BY_BUYER {
-			c.Text[0] = "申し訳ありません。" + name + " の商品をお届けできなくなったため、注文を取り消しました。代金は、支払いに使ったカードに返金します。"
+			c.Text[0] = "申し訳ありません。" + name + " の商品をお届けできなくなったため、注文を取り消しました。" + back
 			c.Facts = append(c.Facts, mail.Fact{Label: "理由", Value: so.GetCancelReason()})
 		}
 		c.Items = items(so)
 		c.Facts = append(c.Facts, mail.Fact{Label: "返金する額", Value: yen(m.AmountYen)})
+		if so.GetPoints() > 0 {
+			c.Facts = append(c.Facts, mail.Fact{Label: "戻すポイント", Value: pt(so.GetPoints())})
+		}
 		c.Button = order
 	case receivedCanceled:
 		by := "お客さま"
@@ -142,7 +164,21 @@ func compose(l Links, m store.Message, o *orderv1.Order, s *sellerv1.Shop) (mail
 		}
 		c.Text = []string{what + "の代金を、支払いに使ったカードに返金しました。明細に載るまで、カード会社によって数日から数週間かかります。"}
 		c.Facts = append(c.Facts, mail.Fact{Label: "店舗", Value: name}, mail.Fact{Label: "返金した額", Value: yen(m.AmountYen)})
+		if m.AmountYen == 0 {
+			c.Text = []string{what + "の代金は、カードでは支払われていないため、カードへの返金はありません。"}
+		}
+		if n := ret.GetRefundPoints(); n > 0 {
+			c.Text = append(c.Text, "使ったポイントは、お手元に戻しました。")
+			c.Facts = append(c.Facts, mail.Fact{Label: "戻したポイント", Value: pt(n)})
+		}
 		c.Button = order
+	case messagePosted:
+		c.Text = []string{name + " とのやり取りに、新しいメッセージが届きました。内容は、画面で確かめてください。"}
+		c.Button = mail.Button{Text: "メッセージを開く", URL: l.Storefront + "/messages/" + m.ThreadID}
+		if m.RecipientKind == shop {
+			c.Text = []string{name + " への問い合わせに、新しいメッセージが届きました。内容は、画面で確かめて返事をしてください。"}
+			c.Button.URL = seller("/messages/" + m.ThreadID)
+		}
 	case shopApproved:
 		c.Text = []string{name + " の出店が承認されました。商品を登録して審査に出すと、販売を始められます。"}
 		c.Button = mail.Button{Text: "商品を登録する", URL: seller("/products")}
@@ -194,6 +230,16 @@ func find[T any](list []*T, ok func(*T) bool) *T {
 	}
 	return nil
 }
+
+// subtotal は、1店舗の分の額。店舗のクーポンを使ったときは、その値引きも示す。
+func subtotal(so *orderv1.SellerOrder) (res []mail.Fact) {
+	if so.GetDiscountYen() > 0 {
+		res = append(res, mail.Fact{Label: so.GetShopName() + " のクーポン", Value: "-" + yen(so.GetDiscountYen())})
+	}
+	return append(res, mail.Fact{Label: so.GetShopName() + " の小計（送料込み）", Value: yen(so.GetTotalYen())})
+}
+
+func pt(n int64) string { return strings.TrimSuffix(yen(n), "円") + "ポイント" }
 
 // yen は 1234567 を 1,234,567円 にする。
 func yen(n int64) string {
