@@ -1,0 +1,14 @@
+{{.Heading}}
+{{range .Text}}
+{{.}}
+{{end}}{{range .Items}}
+・{{.Name}} × {{.Quantity}}　{{.Price}}{{end}}
+{{range .Facts}}
+{{.Label}}: {{.Value}}{{end}}
+
+{{.Button.Text}}:
+{{.Button.URL}}
+
+--
+nakamise
+このメールは自動で送っています。返信しても届きません。

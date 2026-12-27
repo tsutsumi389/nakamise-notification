@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Subject}}</title>
+</head>
+<body style="margin:0;background:#f4f4f6;color:#18181b;font-family:'Hiragino Sans','Noto Sans JP','Yu Gothic Medium',sans-serif;font-size:16px;line-height:1.75">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
+<tr><td style="padding:0 8px 16px;font-size:20px;font-weight:bold;letter-spacing:0.02em"><span style="color:#d92f1a">●</span> nakamise</td></tr>
+<tr><td style="background:#ffffff;border-radius:20px;padding:32px 28px">
+<h1 style="margin:0 0 16px;font-size:24px;line-height:1.4">{{.Heading}}</h1>
+{{range .Text}}<p style="margin:0 0 16px">{{.}}</p>
+{{end}}{{if .Items}}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 16px">
+{{range .Items}}<tr>
+<td style="border-top:1px solid #e4e4e8;padding:12px 8px 12px 0">{{.Name}}<span style="color:#62626b"> × {{.Quantity}}</span></td>
+<td align="right" style="border-top:1px solid #e4e4e8;padding:12px 0;white-space:nowrap">{{.Price}}</td>
+</tr>
+{{end}}</table>
+{{end}}{{if .Facts}}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f6;border-radius:12px;margin:0 0 24px">
+{{range .Facts}}<tr>
+<td style="color:#62626b;font-size:14px;padding:8px 8px 8px 16px;vertical-align:top">{{.Label}}</td>
+<td align="right" style="padding:8px 16px 8px 0">{{.Value}}</td>
+</tr>
+{{end}}</table>
+{{end}}<a href="{{.Button.URL}}" style="display:inline-block;background:#18181b;color:#ffffff;border-radius:999px;font-weight:bold;padding:12px 28px;text-decoration:none">{{.Button.Text}}</a>
+</td></tr>
+<tr><td style="color:#62626b;font-size:13px;padding:16px 8px">このメールは自動で送っています。返信しても届きません。</td></tr>
+</table>
+</td></tr></table>
+</body>
+</html>

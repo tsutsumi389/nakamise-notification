@@ -1,0 +1,190 @@
+package notice
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	orderv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/order/v1"
+	sellerv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/seller/v1"
+
+	"github.com/tsutsumi389/nakamise-notification/internal/mail"
+	"github.com/tsutsumi389/nakamise-notification/internal/store"
+)
+
+// 知らせの種類。DBに残るので、後から名前を変えない。
+const (
+	orderConfirmed    = "order_confirmed"
+	orderReceived     = "order_received"
+	orderCanceled     = "order_canceled"
+	receivedCanceled  = "received_order_canceled"
+	shipped           = "shipped"
+	trackingCorrected = "tracking_corrected"
+	returnRequested   = "return_requested"
+	returnApproved    = "return_approved"
+	returnRejected    = "return_rejected"
+	returnNotAccepted = "return_not_accepted"
+	refunded          = "refunded"
+	shopApproved      = "shop_approved"
+)
+
+// titles は、知らせの種類の呼び名。メールの件名の先頭にもなる。
+var titles = map[string]string{
+	orderConfirmed:    "ご注文を承りました",
+	orderReceived:     "新しい注文が入りました",
+	orderCanceled:     "ご注文を取り消しました",
+	receivedCanceled:  "注文が取り消されました",
+	shipped:           "商品を発送しました",
+	trackingCorrected: "お荷物の番号が変わりました",
+	returnRequested:   "返品の申し込みがあります",
+	returnApproved:    "返品を受け付けました",
+	returnRejected:    "返品をお受けできませんでした",
+	returnNotAccepted: "返品をお受けできませんでした",
+	refunded:          "返金しました",
+	shopApproved:      "出店が承認されました",
+}
+
+// Links は、メールから開く画面の場所。
+type Links struct{ Storefront, SellerPortal string }
+
+// compose は1通のメールの中身を作る。o は注文についての知らせで、s は店舗が決まっている知らせで入る。
+// 店舗へのメールには、お客さまの名前や住所を書かない。
+func compose(l Links, m store.Message, o *orderv1.Order, s *sellerv1.Shop) (mail.Content, error) {
+	c := mail.Content{Heading: titles[m.Kind], Subject: titles[m.Kind]}
+	if o != nil {
+		c.Subject += "（注文番号 " + o.GetNumber() + "）"
+		c.Facts = append(c.Facts, mail.Fact{Label: "注文番号", Value: o.GetNumber()})
+	}
+	so := find(o.GetSellerOrders(), func(so *orderv1.SellerOrder) bool { return so.GetId() == m.SellerOrderID })
+	ret := find(so.GetReturns(), func(r *orderv1.Return) bool { return r.GetId() == m.ReturnID })
+	if (m.SellerOrderID != "" && so == nil) || (m.ReturnID != "" && ret == nil) {
+		return c, fmt.Errorf("%s: 注文 %s に、知らせる店舗別注文か返品がありません", m.Kind, m.OrderID)
+	}
+	name := s.GetProfile().GetName()
+	seller := func(path string) string { return l.SellerPortal + "/shops/" + m.ShopID + path }
+	order := mail.Button{Text: "注文を見る", URL: l.Storefront + "/orders/" + m.OrderID}
+
+	switch m.Kind {
+	case orderConfirmed:
+		c.Text = []string{"お買い上げありがとうございます。商品は、店舗ごとに発送します。発送したら、あらためてお知らせします。"}
+		for _, so := range o.GetSellerOrders() {
+			c.Items = append(c.Items, items(so)...)
+			c.Facts = append(c.Facts, mail.Fact{Label: so.GetShopName() + " の小計（送料込み）", Value: yen(so.GetTotalYen())})
+		}
+		c.Facts = append(c.Facts, mail.Fact{Label: "お支払い額", Value: yen(o.GetTotalYen())})
+		c.Button = order
+	case orderReceived:
+		c.Text = []string{name + " に注文が入りました。届け先は、注文の画面で確かめてください。"}
+		c.Items = items(so)
+		c.Facts = append(c.Facts, mail.Fact{Label: "合計（送料込み）", Value: yen(so.GetTotalYen())})
+		c.Button = mail.Button{Text: "注文を開く", URL: seller("/orders/" + so.GetId())}
+	case orderCanceled:
+		c.Text = []string{name + " の商品の注文を取り消しました。代金は、支払いに使ったカードに返金します。"}
+		if so.GetCanceledBy() != orderv1.CanceledBy_CANCELED_BY_BUYER {
+			c.Text[0] = "申し訳ありません。" + name + " の商品をお届けできなくなったため、注文を取り消しました。代金は、支払いに使ったカードに返金します。"
+			c.Facts = append(c.Facts, mail.Fact{Label: "理由", Value: so.GetCancelReason()})
+		}
+		c.Items = items(so)
+		c.Facts = append(c.Facts, mail.Fact{Label: "返金する額", Value: yen(m.AmountYen)})
+		c.Button = order
+	case receivedCanceled:
+		by := "お客さま"
+		if so.GetCanceledBy() == orderv1.CanceledBy_CANCELED_BY_STAFF {
+			by = "運営"
+		}
+		c.Text = []string{by + "が注文を取り消しました。発送しないでください。引き当てた在庫は、自動で戻ります。"}
+		c.Items = items(so)
+		c.Button = mail.Button{Text: "注文を開く", URL: seller("/orders/" + so.GetId())}
+	case shipped, trackingCorrected:
+		c.Text = []string{name + " が商品を発送しました。到着まで、もう少しお待ちください。"}
+		if m.Kind == trackingCorrected {
+			c.Text = []string{name + " が、お荷物の番号を直しました。これからは、次の番号で確かめてください。"}
+		}
+		c.Items = items(so)
+		c.Facts = append(c.Facts, mail.Fact{Label: "運送会社", Value: m.CarrierName})
+		if m.TrackingNumber != "" {
+			c.Facts = append(c.Facts, mail.Fact{Label: "お問い合わせ番号", Value: m.TrackingNumber})
+		}
+		c.Button = order
+		if m.TrackingUrl != "" {
+			c.Button = mail.Button{Text: "配達の状況を見る", URL: m.TrackingUrl}
+		}
+	case returnRequested:
+		c.Text = []string{name + " の商品に、返品の申し込みがありました。内容を確かめて、返事をしてください。"}
+		c.Items = returned(so, ret)
+		c.Facts = append(c.Facts, mail.Fact{Label: "理由", Value: reasons[ret.GetReason()]}, mail.Fact{Label: "お客さまの説明", Value: ret.GetDetail()})
+		c.Button = mail.Button{Text: "返品の画面を開く", URL: seller("/returns")}
+	case returnApproved:
+		c.Text = []string{name + " が返品を受け付けました。次の宛先へ商品を送ってください。店舗が商品を確かめた後に、返金します。"}
+		c.Items = returned(so, ret)
+		p := s.GetProfile()
+		c.Facts = append(c.Facts, mail.Fact{Label: "送り先", Value: p.GetAddress()}, mail.Fact{Label: "宛名", Value: name + "（" + p.GetLegalName() + "）"}, mail.Fact{Label: "電話番号", Value: p.GetPhone()})
+		c.Button = order
+	case returnRejected, returnNotAccepted:
+		c.Text = []string{name + " から、次の返事がありました。"}
+		if m.Kind == returnNotAccepted {
+			c.Text = []string{"戻った商品を " + name + " が確かめ、返金の対象にならないと判断しました。"}
+		}
+		c.Items = returned(so, ret)
+		c.Facts = append(c.Facts, mail.Fact{Label: "店舗からの説明", Value: ret.GetShopNote()})
+		c.Button = order
+	case refunded:
+		what := "取り消した注文"
+		if ret != nil {
+			what = "返品した商品"
+			if ret.GetShopNote() != "" {
+				c.Facts = append(c.Facts, mail.Fact{Label: "店舗からの説明", Value: ret.GetShopNote()})
+			}
+		}
+		c.Text = []string{what + "の代金を、支払いに使ったカードに返金しました。明細に載るまで、カード会社によって数日から数週間かかります。"}
+		c.Facts = append(c.Facts, mail.Fact{Label: "店舗", Value: name}, mail.Fact{Label: "返金した額", Value: yen(m.AmountYen)})
+		c.Button = order
+	case shopApproved:
+		c.Text = []string{name + " の出店が承認されました。商品を登録して審査に出すと、販売を始められます。"}
+		c.Button = mail.Button{Text: "商品を登録する", URL: seller("/products")}
+	default:
+		return c, fmt.Errorf("知らない種類の知らせです: %s", m.Kind)
+	}
+	return c, nil
+}
+
+var reasons = map[orderv1.ReturnReason]string{
+	orderv1.ReturnReason_RETURN_REASON_DEFECTIVE:    "壊れている、または汚れている",
+	orderv1.ReturnReason_RETURN_REASON_WRONG_ITEM:   "注文と違う商品が届いた",
+	orderv1.ReturnReason_RETURN_REASON_CHANGED_MIND: "思っていたものと違う",
+}
+
+func items(so *orderv1.SellerOrder) []mail.Item {
+	res := make([]mail.Item, len(so.GetLines()))
+	for i, l := range so.GetLines() {
+		res[i] = mail.Item{Name: strings.TrimSpace(l.GetProductName() + " " + l.GetSkuName()), Quantity: l.GetQuantity(), Price: yen(l.GetAmountYen())}
+	}
+	return res
+}
+
+func returned(so *orderv1.SellerOrder, r *orderv1.Return) []mail.Item {
+	var res []mail.Item
+	for _, l := range r.GetLines() {
+		sold := find(so.GetLines(), func(s *orderv1.OrderLine) bool { return s.GetSkuId() == l.GetSkuId() })
+		res = append(res, mail.Item{
+			Name: strings.TrimSpace(sold.GetProductName() + " " + sold.GetSkuName()), Quantity: l.GetQuantity(), Price: yen(sold.GetUnitPriceYen() * l.GetQuantity()),
+		})
+	}
+	return res
+}
+
+func find[T any](list []*T, ok func(*T) bool) *T {
+	if i := slices.IndexFunc(list, ok); i >= 0 {
+		return list[i]
+	}
+	return nil
+}
+
+// yen は 1234567 を 1,234,567円 にする。
+func yen(n int64) string {
+	s := fmt.Sprint(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s + "円"
+}
