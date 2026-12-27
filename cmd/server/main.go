@@ -22,7 +22,7 @@ import (
 func main() {
 	app.Main("notification", db.Migrations(), func(a *app.App) error {
 		env := map[string]string{}
-		for _, key := range []string{"API_URL", "SERVICE_TOKEN_URL", "SMTP_ADDRESS", "MAIL_FROM", "STOREFRONT_URL", "SELLER_PORTAL_URL"} {
+		for _, key := range []string{"API_URL", "IDENTITY_URL", "SERVICE_TOKEN_URL", "SMTP_ADDRESS", "MAIL_FROM", "STOREFRONT_URL", "SELLER_PORTAL_URL"} {
 			v, err := config.Require(key)
 			if err != nil {
 				return err
@@ -37,7 +37,7 @@ func main() {
 		if err != nil {
 			return err
 		}
-		return setup(a, services.New(client.NewHTTPClient(), env["API_URL"], opts),
+		return setup(a, services.New(client.NewHTTPClient(), env["API_URL"], env["IDENTITY_URL"], opts),
 			mail.SMTP{Addr: env["SMTP_ADDRESS"], Username: config.Get("SMTP_USERNAME", ""), Password: config.Get("SMTP_PASSWORD", ""), From: from},
 			notice.Links{Storefront: env["STOREFRONT_URL"], SellerPortal: env["SELLER_PORTAL_URL"]})
 	})

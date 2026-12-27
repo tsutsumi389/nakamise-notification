@@ -33,6 +33,7 @@ make generate  # db/ を変えたあと
 | 名前 | 内容 |
 |---|---|
 | `API_URL` | 他のサービスのAPIの入口 |
+| `IDENTITY_URL` | identity の場所。送り先を調べる窓口は、入口に出していないため |
 | `SERVICE_TOKEN_URL` | このサービスのトークンの取得先 |
 | `SMTP_ADDRESS` | メールのサーバー。例: `smtp.example.com:587` |
 | `SMTP_USERNAME`、`SMTP_PASSWORD` | 認証が要るときだけ |

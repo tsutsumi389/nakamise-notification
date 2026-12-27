@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -100,7 +101,8 @@ func (s *Sender) one(ctx context.Context) (found bool, err error) {
 			finish.Status, finish.SentAt = "sent", pgtype.Timestamptz{Time: time.Now(), Valid: true}
 		case ctx.Err() != nil:
 			return true, nil // 終わる途中。次に動いたときにやり直す
-		case errors.Is(err, mail.ErrRejected) || int(m.Attempts)+1 >= maxAttempts:
+		// 送り先のIDが正しくないときは、やり直しても通らない。
+		case errors.Is(err, mail.ErrRejected) || connect.CodeOf(err) == connect.CodeInvalidArgument || int(m.Attempts)+1 >= maxAttempts:
 			finish.Status = "failed"
 			s.Log.ErrorContext(ctx, "知らせを送れませんでした", "message_id", m.ID, "kind", m.Kind, "error", err)
 		default:

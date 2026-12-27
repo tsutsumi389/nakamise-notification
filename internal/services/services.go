@@ -23,11 +23,12 @@ type Services struct {
 	contact identityv1connect.ContactServiceClient
 }
 
-func New(c *http.Client, url string, opts connect.ClientOption) *Services {
+// New は、入口の gateway と、入口に出ていない窓口を持つ identity につなぐ。
+func New(c *http.Client, gateway, identity string, opts connect.ClientOption) *Services {
 	return &Services{
-		order:   orderv1connect.NewOrderServiceClient(c, url, opts),
-		seller:  sellerv1connect.NewSellerServiceClient(c, url, opts),
-		contact: identityv1connect.NewContactServiceClient(c, url, opts),
+		order:   orderv1connect.NewOrderServiceClient(c, gateway, opts),
+		seller:  sellerv1connect.NewSellerServiceClient(c, gateway, opts),
+		contact: identityv1connect.NewContactServiceClient(c, identity, opts),
 	}
 }
 
