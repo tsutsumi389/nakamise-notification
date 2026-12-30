@@ -30,4 +30,7 @@ type Message struct {
 	CreatedAt      time.Time
 	SentAt         pgtype.Timestamptz
 	ThreadID       string
+	ProductID      string
+	SkuID          string
+	OldPriceYen    int64
 }

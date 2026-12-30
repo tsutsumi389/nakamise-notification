@@ -18,6 +18,8 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	catalogv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/catalog/v1"
+	customerv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/customer/v1"
 	fulfillmentv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/fulfillment/v1"
 	notificationv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/notification/v1"
 	"github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/notification/v1/notificationv1connect"
@@ -142,7 +144,7 @@ func (b *mailbox) all() []received {
 	return append([]received{}, b.got...)
 }
 
-// others は、order、seller、identity の代わり。
+// others は、order、seller、catalog、identity の代わり。
 type others struct {
 	mu    sync.Mutex
 	order *orderv1.Order
@@ -161,6 +163,13 @@ func (o *others) Order(_ context.Context, id string) (*orderv1.Order, error) {
 
 func (o *others) Shop(_ context.Context, id string) (*sellerv1.Shop, error) {
 	return &sellerv1.Shop{Id: id, Profile: &sellerv1.ShopProfile{Name: "見本<b>の店", LegalName: "見本商店", Address: "東京都台東区浅草2-2", Phone: "0312345678", Email: "shop@example.com"}}, nil
+}
+
+func (o *others) Product(_ context.Context, id string) (*catalogv1.PublicProduct, error) {
+	if id != "p1" {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("商品がありません"))
+	}
+	return &catalogv1.PublicProduct{Id: id, Content: &catalogv1.ProductContent{Name: "見本<b>の皿"}, Skus: []*catalogv1.Sku{{Id: "k1", Name: "白"}}}, nil
 }
 
 func (o *others) Contact(_ context.Context, id string) (mail.Address, error) {
@@ -283,6 +292,12 @@ func TestMessages(t *testing.T) {
 			{hanako, "メッセージが届きました", []string{"https://shop.test/messages/t2"}},
 			{seller, "メッセージが届きました", []string{"https://portal.test/shops/s1/messages/t2"}},
 		}},
+		{&customerv1.FavoriteRestocked{MemberSubject: "buyer-1", ProductId: "p1", SkuId: "k1"}, []want{
+			{hanako, "お気に入りの商品が入荷しました", []string{"見本<b>の皿", "種類: 白", "https://shop.test/products/p1", "https://shop.test/favorites"}},
+		}},
+		{&customerv1.FavoritePriceDropped{MemberSubject: "buyer-1", ProductId: "p1", OldPriceYen: 3000, NewPriceYen: 2500}, []want{
+			{hanako, "お気に入りの商品が値下げされました", []string{"前の価格: 3,000円", "いまの価格: 2,500円", "https://shop.test/products/p1"}},
+		}},
 		{&sellerv1.ShopApproved{}, []want{{seller, "出店が承認されました", []string{"https://portal.test/shops/s1/products"}}}},
 		{&settlementv1.SettlementClosed{PayoutYen: 11340}, []want{{seller, "支払明細ができました", []string{"11,340円", "運営が確かめた後", "https://portal.test/shops/s1/payouts"}}}},
 		{&settlementv1.SettlementClosed{CarriedOutYen: -500}, []want{{seller, "支払明細ができました", []string{"今回の支払いはありません"}}}},
@@ -386,6 +401,10 @@ func TestRetriesAndGivesUp(t *testing.T) {
 	// 古い出来事は知らせない。
 	e.publish(time.Now().Add(-4*24*time.Hour), shipped)
 	testkit.Eventually(t, "古い出来事", func() bool { return e.count("skipped") == 1 })
+
+	// 公開されなくなった商品は知らせない。
+	e.publish(time.Now(), &customerv1.FavoriteRestocked{MemberSubject: "buyer-1", ProductId: "gone"})
+	testkit.Eventually(t, "公開されていない商品", func() bool { return e.count("skipped") == 2 })
 
 	// 宛先が断られたら、すぐにあきらめる。
 	e.data.mu.Lock()

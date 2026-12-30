@@ -6,6 +6,7 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	customerv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/customer/v1"
 	fulfillmentv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/fulfillment/v1"
 	orderv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/order/v1"
 	paymentv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/payment/v1"
@@ -94,6 +95,22 @@ func Subscribe(s *event.Subscriber) {
 	})
 	event.On(s, func(ctx context.Context, tx pgx.Tx, m event.Meta, e *paymentv1.PayoutSucceeded) error {
 		return add(ctx, tx, m, store.InsertMessageParams{Kind: paidOut, RecipientKind: shop, AmountYen: e.GetAmountYen()})
+	})
+}
+
+// SubscribeFavorites は、お気に入りのイベントを登録する。
+// 後から加えたイベントなので、Subscribe とは別の受信で受ける。同じ受信に足すと、それより前に出たものが届かない。
+func SubscribeFavorites(s *event.Subscriber) {
+	event.On(s, func(ctx context.Context, tx pgx.Tx, m event.Meta, e *customerv1.FavoriteRestocked) error {
+		return add(ctx, tx, m, store.InsertMessageParams{
+			Kind: favoriteRestocked, RecipientKind: buyer, RecipientID: e.GetMemberSubject(), ProductID: e.GetProductId(), SkuID: e.GetSkuId(),
+		})
+	})
+	event.On(s, func(ctx context.Context, tx pgx.Tx, m event.Meta, e *customerv1.FavoritePriceDropped) error {
+		return add(ctx, tx, m, store.InsertMessageParams{
+			Kind: favoritePriceDropped, RecipientKind: buyer, RecipientID: e.GetMemberSubject(), ProductID: e.GetProductId(),
+			OldPriceYen: e.GetOldPriceYen(), AmountYen: e.GetNewPriceYen(),
+		})
 	})
 }
 
