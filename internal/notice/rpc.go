@@ -30,7 +30,7 @@ var statuses = map[string]notificationv1.MessageStatus{
 }
 
 func (h *Handler) ListMessages(ctx context.Context, req *connect.Request[notificationv1.ListMessagesRequest]) (*connect.Response[notificationv1.ListMessagesResponse], error) {
-	if err := authn.RequireKind(ctx, authn.KindStaff); err != nil {
+	if err := authn.RequireStaffRole(ctx, "support", "admin"); err != nil {
 		return nil, err
 	}
 	p := store.ListMessagesParams{Before: req.Msg.GetPageToken()}

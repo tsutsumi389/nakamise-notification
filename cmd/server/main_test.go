@@ -226,7 +226,7 @@ func (e *env) count(status string) (n int) {
 }
 
 func (e *env) list(kind authn.Kind) ([]*notificationv1.Message, error) {
-	c := notificationv1connect.NewNotificationServiceClient(http.DefaultClient, e.url, testkit.As(authn.Principal{Subject: "x", Kind: kind, ShopIDs: []string{"s1"}}))
+	c := notificationv1connect.NewNotificationServiceClient(http.DefaultClient, e.url, testkit.As(authn.Principal{Subject: "x", Kind: kind, ShopIDs: []string{"s1"}, Roles: []string{"support"}}))
 	r, err := c.ListMessages(e.Context(), connect.NewRequest(&notificationv1.ListMessagesRequest{}))
 	if err != nil {
 		return nil, err
