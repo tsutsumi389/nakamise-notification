@@ -1,4 +1,4 @@
-// Package services は、知らせを書くために order、seller、identity のAPIを呼ぶ。
+// Package services は、知らせを書くために order、seller、catalog、identity のAPIを呼ぶ。
 package services
 
 import (
@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	"connectrpc.com/connect"
+	catalogv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/catalog/v1"
+	"github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/catalog/v1/catalogv1connect"
 	identityv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/identity/v1"
 	"github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/identity/v1/identityv1connect"
 	orderv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/order/v1"
@@ -18,6 +20,7 @@ import (
 
 // Services は notice.Services の実装。
 type Services struct {
+	catalog catalogv1connect.CatalogServiceClient
 	order   orderv1connect.OrderServiceClient
 	seller  sellerv1connect.SellerServiceClient
 	contact identityv1connect.ContactServiceClient
@@ -26,6 +29,7 @@ type Services struct {
 // New は、入口の gateway と、入口に出ていない窓口を持つ identity につなぐ。
 func New(c *http.Client, gateway, identity string, opts connect.ClientOption) *Services {
 	return &Services{
+		catalog: catalogv1connect.NewCatalogServiceClient(c, gateway, opts),
 		order:   orderv1connect.NewOrderServiceClient(c, gateway, opts),
 		seller:  sellerv1connect.NewSellerServiceClient(c, gateway, opts),
 		contact: identityv1connect.NewContactServiceClient(c, identity, opts),
@@ -46,6 +50,14 @@ func (s *Services) Shop(ctx context.Context, id string) (*sellerv1.Shop, error) 
 		return nil, err
 	}
 	return r.Msg.GetShop(), nil
+}
+
+func (s *Services) Product(ctx context.Context, id string) (*catalogv1.PublicProduct, error) {
+	r, err := s.catalog.GetPublicProduct(ctx, connect.NewRequest(&catalogv1.GetPublicProductRequest{ProductId: id}))
+	if err != nil {
+		return nil, err
+	}
+	return r.Msg.GetProduct(), nil
 }
 
 func (s *Services) Contact(ctx context.Context, accountID string) (mail.Address, error) {

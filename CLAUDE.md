@@ -19,7 +19,7 @@ go test -race -run TestMessages ./cmd/server  # 1つだけ試す
 
 - `internal/notice`: イベントの受信（`events.go`）、メールの文（`compose.go`）、送信とやり直し（`sender.go`）、記録のAPI（`rpc.go`）。
 - `internal/mail`: メールの見た目（`mail.html`、`mail.txt`）と、SMTP での送信。
-- `internal/services`: order、seller、identity の呼び出し。
+- `internal/services`: order、seller、catalog、identity の呼び出し。
 - `internal/store`: sqlc が作るDBの読み書き。
 - `cmd/server/main.go`: 組み立て。
 
@@ -31,7 +31,7 @@ go test -race -run TestMessages ./cmd/server  # 1つだけ試す
 - 呼び出し元に見せるエラーは `connect.NewError` で返します。それ以外のエラーは、共通部品がログに残し、中身を隠して返します。
 - 起動、認証、イベント、他のサービスの呼び出しは [nakamise-service-kit](https://github.com/tsutsumi389/nakamise-service-kit) を使い、ここで作り直しません。
 - コメント、エラーの文、コミットの文は日本語で書きます。
-- 知らせを増やすときは、`events.go` で予定を作り、`compose.go` に種類、件名、文を加えます。
+- 知らせを増やすときは、`events.go` で予定を作り、`compose.go` に種類、件名、文を加えます。受けるイベントの種類を増やすときは、受信（`NewSubscriber`）を新しく作ります。いまある受信に足すと、それより前に出たイベントが届きません。
 
 ## 他のリポジトリと合わせる変更
 

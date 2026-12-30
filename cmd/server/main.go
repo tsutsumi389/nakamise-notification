@@ -51,6 +51,9 @@ func setup(a *app.App, others notice.Services, channel notice.Channel, links not
 	sub := event.NewSubscriber(a.Name, a.DB, a.JS, a.Log)
 	notice.Subscribe(sub)
 	a.Go(sub.Run)
+	favorites := event.NewSubscriber(a.Name+"-favorites", a.DB, a.JS, a.Log)
+	notice.SubscribeFavorites(favorites)
+	a.Go(favorites.Run)
 	sender := &notice.Sender{DB: a.DB, Services: others, Channel: channel, Links: links, Log: a.Log}
 	a.Go(sender.Run)
 	return nil

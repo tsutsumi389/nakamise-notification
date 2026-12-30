@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	catalogv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/catalog/v1"
 	orderv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/order/v1"
 	sellerv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/seller/v1"
 
@@ -14,48 +15,52 @@ import (
 
 // 知らせの種類。DBに残るので、後から名前を変えない。
 const (
-	orderConfirmed    = "order_confirmed"
-	orderReceived     = "order_received"
-	orderCanceled     = "order_canceled"
-	receivedCanceled  = "received_order_canceled"
-	shipped           = "shipped"
-	trackingCorrected = "tracking_corrected"
-	returnRequested   = "return_requested"
-	returnApproved    = "return_approved"
-	returnRejected    = "return_rejected"
-	returnNotAccepted = "return_not_accepted"
-	refunded          = "refunded"
-	shopApproved      = "shop_approved"
-	settlementClosed  = "settlement_closed"
-	paidOut           = "paid_out"
-	messagePosted     = "message_posted"
+	orderConfirmed       = "order_confirmed"
+	orderReceived        = "order_received"
+	orderCanceled        = "order_canceled"
+	receivedCanceled     = "received_order_canceled"
+	shipped              = "shipped"
+	trackingCorrected    = "tracking_corrected"
+	returnRequested      = "return_requested"
+	returnApproved       = "return_approved"
+	returnRejected       = "return_rejected"
+	returnNotAccepted    = "return_not_accepted"
+	refunded             = "refunded"
+	shopApproved         = "shop_approved"
+	settlementClosed     = "settlement_closed"
+	paidOut              = "paid_out"
+	messagePosted        = "message_posted"
+	favoriteRestocked    = "favorite_restocked"
+	favoritePriceDropped = "favorite_price_dropped"
 )
 
 // titles は、知らせの種類の呼び名。メールの件名の先頭にもなる。
 var titles = map[string]string{
-	orderConfirmed:    "ご注文を承りました",
-	orderReceived:     "新しい注文が入りました",
-	orderCanceled:     "ご注文を取り消しました",
-	receivedCanceled:  "注文が取り消されました",
-	shipped:           "商品を発送しました",
-	trackingCorrected: "お荷物の番号が変わりました",
-	returnRequested:   "返品の申し込みがあります",
-	returnApproved:    "返品を受け付けました",
-	returnRejected:    "返品をお受けできませんでした",
-	returnNotAccepted: "返品をお受けできませんでした",
-	refunded:          "返金しました",
-	shopApproved:      "出店が承認されました",
-	settlementClosed:  "支払明細ができました",
-	paidOut:           "売上を送金しました",
-	messagePosted:     "メッセージが届きました",
+	orderConfirmed:       "ご注文を承りました",
+	orderReceived:        "新しい注文が入りました",
+	orderCanceled:        "ご注文を取り消しました",
+	receivedCanceled:     "注文が取り消されました",
+	shipped:              "商品を発送しました",
+	trackingCorrected:    "お荷物の番号が変わりました",
+	returnRequested:      "返品の申し込みがあります",
+	returnApproved:       "返品を受け付けました",
+	returnRejected:       "返品をお受けできませんでした",
+	returnNotAccepted:    "返品をお受けできませんでした",
+	refunded:             "返金しました",
+	shopApproved:         "出店が承認されました",
+	settlementClosed:     "支払明細ができました",
+	paidOut:              "売上を送金しました",
+	messagePosted:        "メッセージが届きました",
+	favoriteRestocked:    "お気に入りの商品が入荷しました",
+	favoritePriceDropped: "お気に入りの商品が値下げされました",
 }
 
 // Links は、メールから開く画面の場所。
 type Links struct{ Storefront, SellerPortal string }
 
-// compose は1通のメールの中身を作る。o は注文についての知らせで、s は店舗が決まっている知らせで入る。
+// compose は1通のメールの中身を作る。o は注文、s は店舗、p は商品が決まっている知らせで入る。
 // 店舗へのメールには、お客さまの名前や住所を書かない。
-func compose(l Links, m store.Message, o *orderv1.Order, s *sellerv1.Shop) (mail.Content, error) {
+func compose(l Links, m store.Message, o *orderv1.Order, s *sellerv1.Shop, p *catalogv1.PublicProduct) (mail.Content, error) {
 	c := mail.Content{Heading: titles[m.Kind], Subject: titles[m.Kind]}
 	if o != nil {
 		c.Subject += "（注文番号 " + o.GetNumber() + "）"
@@ -143,8 +148,8 @@ func compose(l Links, m store.Message, o *orderv1.Order, s *sellerv1.Shop) (mail
 	case returnApproved:
 		c.Text = []string{name + " が返品を受け付けました。次の宛先へ商品を送ってください。店舗が商品を確かめた後に、返金します。"}
 		c.Items = returned(so, ret)
-		p := s.GetProfile()
-		c.Facts = append(c.Facts, mail.Fact{Label: "送り先", Value: p.GetAddress()}, mail.Fact{Label: "宛名", Value: name + "（" + p.GetLegalName() + "）"}, mail.Fact{Label: "電話番号", Value: p.GetPhone()})
+		to := s.GetProfile()
+		c.Facts = append(c.Facts, mail.Fact{Label: "送り先", Value: to.GetAddress()}, mail.Fact{Label: "宛名", Value: name + "（" + to.GetLegalName() + "）"}, mail.Fact{Label: "電話番号", Value: to.GetPhone()})
 		c.Button = order
 	case returnRejected, returnNotAccepted:
 		c.Text = []string{name + " から、次の返事がありました。"}
@@ -179,6 +184,17 @@ func compose(l Links, m store.Message, o *orderv1.Order, s *sellerv1.Shop) (mail
 			c.Text = []string{name + " への問い合わせに、新しいメッセージが届きました。内容は、画面で確かめて返事をしてください。"}
 			c.Button.URL = seller("/messages/" + m.ThreadID)
 		}
+	case favoriteRestocked, favoritePriceDropped:
+		c.Text = []string{"お気に入りに入れた " + name + " の商品が、また買えるようになりました。数に限りがあるため、売り切れることがあります。"}
+		c.Facts = append(c.Facts, mail.Fact{Label: "商品", Value: p.GetContent().GetName()})
+		if m.Kind == favoritePriceDropped {
+			c.Text = []string{"お気に入りに入れた " + name + " の商品が、値下げされました。価格は、後で変わることがあります。"}
+			c.Facts = append(c.Facts, mail.Fact{Label: "前の価格", Value: yen(m.OldPriceYen)}, mail.Fact{Label: "いまの価格", Value: yen(m.AmountYen)})
+		} else if sku := find(p.GetSkus(), func(s *catalogv1.Sku) bool { return s.GetId() == m.SkuID }); sku.GetName() != "" {
+			c.Facts = append(c.Facts, mail.Fact{Label: "種類", Value: sku.GetName()})
+		}
+		c.Text = append(c.Text, "この知らせは、お気に入りの画面で止められます。 "+l.Storefront+"/favorites")
+		c.Button = mail.Button{Text: "商品を見る", URL: l.Storefront + "/products/" + m.ProductID}
 	case shopApproved:
 		c.Text = []string{name + " の出店が承認されました。商品を登録して審査に出すと、販売を始められます。"}
 		c.Button = mail.Button{Text: "商品を登録する", URL: seller("/products")}

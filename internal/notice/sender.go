@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	catalogv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/catalog/v1"
 	orderv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/order/v1"
 	sellerv1 "github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/seller/v1"
 	"github.com/tsutsumi389/nakamise-service-kit/postgres"
@@ -29,10 +30,15 @@ const (
 	staleAfter = 3 * 24 * time.Hour
 )
 
+// errGone は、知らせる商品が公開されなくなったときのエラー。
+var errGone = errors.New("商品が公開されていません")
+
 // Services は、知らせを書くために読む他のサービス。
 type Services interface {
 	Order(ctx context.Context, id string) (*orderv1.Order, error)
 	Shop(ctx context.Context, id string) (*sellerv1.Shop, error)
+	// Product は、公開中の商品を返す。いま買えなければ NotFound を返す。
+	Product(ctx context.Context, id string) (*catalogv1.PublicProduct, error)
 	Contact(ctx context.Context, accountID string) (mail.Address, error)
 }
 
@@ -99,6 +105,8 @@ func (s *Sender) one(ctx context.Context) (found bool, err error) {
 		switch {
 		case err == nil:
 			finish.Status, finish.SentAt = "sent", pgtype.Timestamptz{Time: time.Now(), Valid: true}
+		case errors.Is(err, errGone):
+			finish.Status = "skipped"
 		case ctx.Err() != nil:
 			return true, nil // 終わる途中。次に動いたときにやり直す
 		// 送り先のIDが正しくないときは、やり直しても通らない。
@@ -117,6 +125,7 @@ func (s *Sender) one(ctx context.Context) (found bool, err error) {
 func (s *Sender) send(ctx context.Context, m store.Message) (recipientID string, err error) {
 	var o *orderv1.Order
 	var shopInfo *sellerv1.Shop
+	var product *catalogv1.PublicProduct
 	recipientID = m.RecipientID
 	if m.OrderID != "" {
 		if o, err = s.Services.Order(ctx, m.OrderID); err != nil {
@@ -125,6 +134,15 @@ func (s *Sender) send(ctx context.Context, m store.Message) (recipientID string,
 	}
 	if m.ShopID != "" {
 		if shopInfo, err = s.Services.Shop(ctx, m.ShopID); err != nil {
+			return recipientID, err
+		}
+	}
+	if m.ProductID != "" {
+		product, err = s.Services.Product(ctx, m.ProductID)
+		if connect.CodeOf(err) == connect.CodeNotFound {
+			return recipientID, errGone
+		}
+		if err != nil {
 			return recipientID, err
 		}
 	}
@@ -137,7 +155,7 @@ func (s *Sender) send(ctx context.Context, m store.Message) (recipientID string,
 			return recipientID, err
 		}
 	}
-	c, err := compose(s.Links, m, o, shopInfo)
+	c, err := compose(s.Links, m, o, shopInfo, product)
 	if err != nil {
 		return recipientID, err
 	}
